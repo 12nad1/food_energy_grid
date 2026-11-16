@@ -46,7 +46,7 @@ The script can be run with various command line options:
 ```bash
 python main.py
 ```
-This will use the default `config.json` file in the current directory. This can be used as a quick demo to generate the data from the output files, and will only take a few minutes.
+This will use the default `config.json` file in the current directory. This can be used as a quick demo to generate the data from the output files, and will only take a few minutes. The expected output is a few print statements, followed by the generation of the figures in the images directory as specified in the config file.
 
 ### Advanced Usage
 (note that the --generate_data flag the code may take several hours)
