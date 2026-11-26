@@ -1,0 +1,3 @@
+sesame-iesd==1.0.1
+cvxpy==1.7.1
+netcdf4

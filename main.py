@@ -110,7 +110,7 @@ def old_adjust_production_based_on_trade(fbs):
     
     return fbs
 
-def adjust_production_based_on_trade(fbs, verbose=False, p_weight=1, e_weight=1, u_weight=1, i_weight=1):
+def adjust_production_based_on_trade(fbs, verbose=False, p_weight=1, e_weight=1, u_weight=1, i_weight=2):
     """Adjust production values to account for global trade imbalances using quadratic optimization
     
     Calculates adjustment factors based on the difference between imports and exports
@@ -190,7 +190,6 @@ def adjust_production_based_on_trade(fbs, verbose=False, p_weight=1, e_weight=1,
         fbs.loc[idx, 'Import Quantity_adj'] = I.value
 
     print("✅ Optimization completed for all items.")
-    fbs.to_csv('balanced_fbs.csv')
 
     if verbose:
         fbs['delta_production'] = (fbs['Production_adj'] - fbs['Production'])
@@ -378,25 +377,42 @@ def get_available_production(fbs):
 
     # Compute LocalFrac = F / U
     LocalFrac = F_if / U_if
+    # one could use LocalFrac = F_if / (P_if + I_if - E_if) which would be similar but would handle differently the stock changes and other residuals
     LocalFrac = LocalFrac.replace([np.inf, -np.inf], 0).fillna(0)
 
+    ## Compute Available Food
+    #for i in F_if.index:
+    #    # Local share of domestic availability
+    #    local_prod_thats_food = (P_if.loc[i] - E_if.loc[i]) * LocalFrac.loc[i]
+#
+#        # Import share: sum over j ≠ i of LocalFrac_j * E_j * share_ij
+#        export_prod_thats_food = pd.Series(0.0, index=F_if.columns)
+#
+#        for j in F_if.index:
+#            if j == i:
+#                continue
+#            # Fraction of j's exports that go to i, proportional to i's imports
+#            share_ij = (I_if.loc[j] / I_if.sum(axis=0)).replace([np.inf, -np.inf], 0).fillna(0)
+#            export_prod_thats_food += E_if.loc[j] * LocalFrac.loc[j] * share_ij
+#
+#        # Total available food in i for each commodity
+#        AP_if.loc[i] = local_prod_thats_food + export_prod_thats_food
+
     # Compute Available Food
+    I_total = I_if.sum(axis=0)
+
     for i in F_if.index:
-        # Local share of domestic availability
+        # Domestic term: (P_i - E_i) * d_i
         local_prod_thats_food = (P_if.loc[i] - E_if.loc[i]) * LocalFrac.loc[i]
 
-        # Import share: sum over j ≠ i of LocalFrac_j * E_j * share_ij
-        export_prod_thats_food = pd.Series(0.0, index=F_if.columns)
-
-        for j in F_if.index:
-            if j == i:
-                continue
-            # Fraction of j's exports that go to i, proportional to i's imports
-            share_ij = (I_if.loc[j] / I_if.sum(axis=0)).replace([np.inf, -np.inf], 0).fillna(0)
-            export_prod_thats_food += E_if.loc[j] * LocalFrac.loc[j] * share_ij
+        # Trade term: E_i * sum_{j != i} d_j * I_j / sum_{k != i} I_k
+        others = F_if.index != i
+        import_share = (I_if.loc[others] / (I_total - I_if.loc[i])).replace([np.inf, -np.inf], 0).fillna(0)
+        export_prod_thats_food = E_if.loc[i] * (LocalFrac.loc[others] * import_share).sum(axis=0)
 
         # Total available food in i for each commodity
         AP_if.loc[i] = local_prod_thats_food + export_prod_thats_food
+
 
     # If the fractions exceed production, we need to clip the result to the production
     AP_if = pd.DataFrame(np.minimum(AP_if, P_if), index=AP_if.index, columns=AP_if.columns)
@@ -446,7 +462,8 @@ def process_tabular_data(config, verbose=False):
     if verbose:
         print("Adjusting production based on trade imbalance...")
     fbs = adjust_production_based_on_trade(fbs)
-    
+    fbs.to_csv(os.path.join(config['output_dir'], 'balanced_fbs.csv'))
+
     # Add population data
     if verbose:
         print("Adding population data...")
@@ -654,7 +671,7 @@ def merge_height_population(hdf_extended, pdf, config):
     
     return final_hdf_grouped
 
-def load_bmi_data(bmi_csv_path, n_samples=30):
+def load_bmi_data(bmi_csv_path, n_samples=30, seed=0):
     """Load and process BMI data.
     
     Args:
@@ -664,6 +681,9 @@ def load_bmi_data(bmi_csv_path, n_samples=30):
     Returns:
         pd.DataFrame: Processed BMI data with statistics
     """
+
+    rng = np.random.default_rng(seed)
+
     bdf = pd.read_csv(bmi_csv_path)
     
     bmi_bins = [
@@ -692,7 +712,7 @@ def load_bmi_data(bmi_csv_path, n_samples=30):
                 lower = row[f'{col} lower 95% uncertainty interval']
                 upper = row[f'{col} upper 95% uncertainty interval']
                 std = (upper - lower) / (2 * 1.96)
-                sample = np.clip(np.random.normal(mean, std), lower, upper)
+                sample = np.clip(rng.normal(mean, std), lower, upper)
                 prevalences.append(sample)
             
             prevalences = np.array(prevalences)
@@ -1017,9 +1037,10 @@ def create_metabolism_dataframe(config, verbose=False):
         how='left'
     ).drop(columns=['Area', 'Year'])
 
-    bmr_df.to_csv(os.path.join('data', 'bmi_and_food_supply_data.csv'), index=False)
-
-    bmr_df = pd.read_csv(os.path.join('data', 'bmi_and_food_supply_data.csv'))
+    #bmr_df.to_csv(os.path.join('data', 'bmi_and_food_supply_data.csv'), index=False)
+    #bmr_df = pd.read_csv(os.path.join('data', 'bmi_and_food_supply_data.csv'))
+    bmr_df.to_csv(os.path.join(config['output_dir'], 'bmi_and_food_supply_data.csv'), index=False)
+    bmr_df = pd.read_csv(os.path.join(config['output_dir'], 'bmi_and_food_supply_data.csv'))
 
     if verbose:
         print("Processing activity data...")
@@ -1088,7 +1109,7 @@ def add_fish_catch_data(ds, fish_catch_path):
     ds['catch_pel_frac'] = ds['catch_pel'] / ds['catch_pel'].sum()
     return ds
 
-def add_fish_catch_data_watson(ds, fish_catch_path):
+def add_fish_catch_data_watson(ds, fish_catch_path, output_dir):
     fish_ds = xr.load_dataset(fish_catch_path) # Watson_2011.5.nc
     fish_ds.sel(time=2011.5).to_netcdf('data/Watson_2011.5.nc')
     fish2015_ds = ssm.grid_2_grid('data/Watson_2011.5.nc', variable_name="Catches", long_name="Catches", agg_function="SUM", netcdf_variable="Catches")
@@ -1138,7 +1159,7 @@ def downscale_animal_counts(ds, livestock_df, fao_country_to_region, lsu_df):
     new_lsu_df = pd.DataFrame(list(fao_country_to_region.items()), columns=['ISO3', 'Region']).merge(lsu_df, on='Region')  
     for animal_key, animal_name in abbrev_to_livestock.items():
         #ds[animal_key + 'LSU'] = ssm.table_2_grid(animal_key, 'LSU', ds, tabular_data=livestock_df[livestock_df['Item'] == animal_name])['LSU']
-        ds[animal_key + 'LSU'] = ssm.table_2_grid(surrogate_variable=animal_key, tabular_column='LSU', surrogate_data=ds, tabular_data=livestock_df[livestock_df['Item'] == animal_name])['LSU'] # New method
+        ds[animal_key + 'LSU'] = ssm.table_2_grid(surrogate_variable=animal_key, tabular_column='LSU', surrogate_data=ds, tabular_data=livestock_df[livestock_df['Item'] == animal_name], units="LSU per grid cell")['LSU'] # New method
 
     ds['total_livestockLSU'] = sum([ds[AnLSU].fillna(0) for AnLSU in ['BfLSU','ChLSU','CtLSU','GtLSU','PgLSU','ShLSU']]) #'DkLSU',
     ds['DairyProducersLSU'] = sum([ds[AnLSU].fillna(0) for AnLSU in ['BfLSU','CtLSU','GtLSU','ShLSU']])
@@ -1157,13 +1178,13 @@ def downscale_fao(ds, config, fbs, fbscatdf):
     for i, food in enumerate(list(fbs.Item.unique())):
         print(f'{100*i/len(list(fbs.Item.unique()))}% done, {food}')
         if item_to_surrogate[food] != 'NonSpatial':
-            ds['fbs_prod_' + food] = ssm.table_2_grid(surrogate_variable=item_to_surrogate[food], tabular_column='ProdMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf)['ProdMCal ' + food]
-            ds['avail_prod_' + food] = ssm.table_2_grid(surrogate_variable=item_to_surrogate[food], tabular_column='AvailableProductionMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf)['AvailableProductionMCal ' + food]
+            ds['fbs_prod_' + food] = ssm.table_2_grid(surrogate_variable=item_to_surrogate[food], tabular_column='ProdMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf, units="Mcal yr-1 per grid cell")['ProdMCal ' + food]
+            ds['avail_prod_' + food] = ssm.table_2_grid(surrogate_variable=item_to_surrogate[food], tabular_column='AvailableProductionMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf, units="Mcal yr-1 per grid cell")['AvailableProductionMCal ' + food]
             # ds['fbs_prodT_' + food] = ssm.table_2_grid(item_to_surrogate[food], 'Production ' + food, ds, tabular_data=fbscatdf)['Production ' + food]
         # ds['fbs_supT_' + food] = ssm.table_2_grid('pop2015', 'FoodSupplyT ' + food, ds, tabular_data=fbscatdf)['FoodSupplyT ' + food]
-        ds['fbs_cons_' + food] = ssm.table_2_grid(surrogate_variable='pop2015', tabular_column='ConsMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf)['ConsMCal ' + food]
-        ds['fbs_supply_' + food] = ssm.table_2_grid(surrogate_variable='pop2015', tabular_column='FoodSupplyMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf)['FoodSupplyMCal ' + food]
-        ds['fbs_feed_' + food] = ssm.table_2_grid(surrogate_variable='total_livestockLSU', tabular_column='FeedMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf)['FeedMCal ' + food]
+        ds['fbs_cons_' + food] = ssm.table_2_grid(surrogate_variable='pop2015', tabular_column='ConsMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf, units="Mcal yr-1 per grid cell")['ConsMCal ' + food]
+        ds['fbs_supply_' + food] = ssm.table_2_grid(surrogate_variable='pop2015', tabular_column='FoodSupplyMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf, units="Mcal yr-1 per grid cell")['FoodSupplyMCal ' + food]
+        ds['fbs_feed_' + food] = ssm.table_2_grid(surrogate_variable='total_livestockLSU', tabular_column='FeedMCal ' + food, surrogate_data=ds, tabular_data=fbscatdf, units="Mcal yr-1 per grid cell")['FeedMCal ' + food]
 
     # Marine and fish production handled separately
     marine_surrogates = {"Aquatic Animals, Others": "total_catch_frac",
@@ -1196,7 +1217,7 @@ def downscale_metabolism(ds, metabolism_2015, fbscatdf, verbose=False):
     # Proportional TMR allocation to food supply
     for food in foods:
         df[f"tmr_{food}"] = df['tmr_MCal'] * df[f'FoodSupplyMCal {food}'].fillna(0) / df['FoodSupplyMCal'].replace(0,1)
-        ds[f"tmr_{food}"] = ssm.table_2_grid(surrogate_variable='pop2015', tabular_column=f"tmr_{food}", surrogate_data=ds.sel(time='2015'), tabular_data=df, verbose=verbose)[f"tmr_{food}"]
+        ds[f"tmr_{food}"] = ssm.table_2_grid(surrogate_variable='pop2015', tabular_column=f"tmr_{food}", surrogate_data=ds.sel(time='2015'), tabular_data=df, units="Mcal yr-1 per grid cell", verbose=verbose)[f"tmr_{food}"]
 
     return ds
 
@@ -1411,7 +1432,7 @@ def make_fbsv_for_Voronoi(fbs, ds, output_dir):
     fbsv.rename(columns={'Item': 'h3'}, inplace=True)
 
     # Compute total metabolism per grid cell
-    ds['met_Cal_p_grid_cell'] = sum([ds[dv].fillna(0) for dv in ds.data_vars if dv[:] == 'tmr_'])
+    ds['met_Cal_p_grid_cell'] = sum([ds[dv].fillna(0) for dv in ds.data_vars if dv[:4] == 'tmr_'])
 
     # Add Metabolism Column
     total_cons_supply_grid = sum([ds[dv].fillna(0) for dv in ds.data_vars if dv[:8] == 'fbs_cons']) #* 10**12 / ds['grid_area'] / 365  #6 for m to km, 6 for MC to C

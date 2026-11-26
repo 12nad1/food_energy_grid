@@ -1,0 +1,6 @@
+data/
+output/
+*.csv
+*.nc
+__pycache__/
+.venv/

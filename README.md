@@ -5,25 +5,12 @@ This is the code repository for the paper Energetic Closure of the Spatially Res
 ## Setup Instructions
 
 ### 1. Create a Python Environment and Install Dependencies
-(may take a few minutes)
-
-Install SESAME-IESD and its dependencies by following the instructions at: https://github.com/A2Faisal/SESAME (typically takes a few minutes to install). Below is an example 
-
 ```bash
-# create a new conda environment
-conda create -name my_env
-# activate the environment
-conda activate my_env
-# install pip
-conda install pip
-## install SESAME from testPyPI
-#pip install --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple sesame-iesd==0.1.2
-# install SESAME from pip
-pip install sesame-iesd==1.0.1
-# install cvxpy and h5py
-pip install cvxpy==1.7.1
-pip install h5py==3.16.0
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 ```
+Tested with Python 3.13 on macOS. Conda users can instead run conda create -n food python=3.13 and then the same pip install line.
 
 ### 2. Download data
 (may take a few minutes)
@@ -72,9 +59,3 @@ Note that running the full data generation can take several hours, however the v
 - `--config`: Path to config file (default: `config.json`)
 - `--verbose`: Run in verbose mode with detailed output
 - `--generate_data`: Generate the output data (without this argument, just visualizes existing data)
-
-## Dependencies
-
-- cvxpy                     1.7.1
-- sesame_iesd 				0.1.2	(from https://github.com/A2Faisal/SESAME)
-
